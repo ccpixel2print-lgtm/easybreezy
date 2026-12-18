@@ -7,9 +7,13 @@ import {
   createStaff,
   updateStaff,
   resetStaffPassword,
+  fetchStaffProfile,
+  updateStaffProfile,
   StaffAuthError,
   type StaffMember,
   type CreateStaffPayload,
+  type EmployeeProfile,
+  type EmployeeProfilePayload,
 } from '@/lib/staffApi';
 import StatusBadge from '@/components/staff/StatusBadge';
 import EmployeeWalletPanel from '@/app/admin/_components/EmployeeWalletPanel';
@@ -24,6 +28,7 @@ export default function AdminStaffPage() {
 
   const [showCreate, setShowCreate] = useState(false);
   const [resetFor, setResetFor] = useState<StaffMember | null>(null);
+  const [profileFor, setProfileFor] = useState<StaffMember | null>(null);
 
   const [walletFor, setWalletFor] = useState<string | null>(null);
 
@@ -136,6 +141,14 @@ export default function AdminStaffPage() {
                                 {walletFor === s.id ? 'Hide wallet' : 'Wallet'}
                               </button>
                             )}
+                            {me?.role === 'ADMIN' && (
+                              <button
+                                onClick={() => setProfileFor(s)}
+                                className="rounded-lg px-3 py-1.5 text-xs font-semibold text-brand hover:bg-brand-tint"
+                              >
+                                Profile
+                              </button>
+                            )}
                             <button
                               onClick={() => setResetFor(s)}
                               className="rounded-lg px-3 py-1.5 text-xs font-semibold text-brand hover:bg-brand-tint"
@@ -182,6 +195,21 @@ export default function AdminStaffPage() {
             if (!token) return;
             await createStaff(token, payload); // errors bubble to modal
             await load();
+          }}
+        />
+      )}
+
+      {profileFor && (
+        <ProfileModal
+          member={profileFor}
+          onClose={() => setProfileFor(null)}
+          onLoad={async () => {
+            if (!token) return null;
+            return fetchStaffProfile(token, profileFor.id);
+          }}
+          onSave={async (payload) => {
+            if (!token) return;
+            await updateStaffProfile(token, profileFor.id, payload); // errors bubble to modal
           }}
         />
       )}
@@ -309,12 +337,236 @@ function ResetPasswordModal({
   );
 }
 
+const SKILL_OPTIONS: { label: string; slug: string }[] = [
+  { label: 'Plumber', slug: 'plumber' },
+  { label: 'Electrician', slug: 'electrician' },
+  { label: 'Maid', slug: 'maid' },
+  { label: 'Deep Cleaning', slug: 'deep-cleaning' },
+  { label: 'AC Service', slug: 'ac-service' },
+  { label: 'Bathroom Cleaning', slug: 'bathroom-cleaning' },
+  { label: 'Sofa Cleaning', slug: 'sofa-cleaning' },
+  { label: 'Kitchen Cleaning', slug: 'kitchen-cleaning' },
+];
+
+interface ProfileForm {
+  gender: string;
+  dateOfBirth: string;
+  alternatePhone: string;
+  skills: string[];
+  yearsOfExperience: string;
+  bio: string;
+  joinedOn: string;
+  emergencyContactName: string;
+  emergencyContactPhone: string;
+}
+
+const EMPTY_PROFILE_FORM: ProfileForm = {
+  gender: '',
+  dateOfBirth: '',
+  alternatePhone: '',
+  skills: [],
+  yearsOfExperience: '',
+  bio: '',
+  joinedOn: '',
+  emergencyContactName: '',
+  emergencyContactPhone: '',
+};
+
+/** Whole years between the given YYYY-MM-DD date and now; '' if blank/invalid/future. */
+function computeAge(dob: string): string {
+  if (!dob) return '';
+  const t = new Date(dob).getTime();
+  if (Number.isNaN(t)) return '';
+  const years = Math.floor((Date.now() - t) / (365.25 * 24 * 60 * 60 * 1000));
+  return years >= 0 ? String(years) : '';
+}
+
+const toDateInput = (v?: string | null) => (v ? v.slice(0, 10) : '');
+
+function ProfileModal({
+  member,
+  onClose,
+  onLoad,
+  onSave,
+}: {
+  member: StaffMember;
+  onClose: () => void;
+  onLoad: () => Promise<EmployeeProfile | null>;
+  onSave: (p: EmployeeProfilePayload) => Promise<void>;
+}) {
+  const [form, setForm] = useState<ProfileForm>(EMPTY_PROFILE_FORM);
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    onLoad()
+      .then((p) => {
+        if (cancelled || !p) return;
+        setForm({
+          gender: p.gender ?? '',
+          dateOfBirth: toDateInput(p.dateOfBirth),
+          alternatePhone: p.alternatePhone ?? '',
+          skills: Array.isArray(p.skills) ? p.skills : [],
+          yearsOfExperience: p.yearsOfExperience != null ? String(p.yearsOfExperience) : '',
+          bio: p.bio ?? '',
+          joinedOn: toDateInput(p.joinedOn),
+          emergencyContactName: p.emergencyContactName ?? '',
+          emergencyContactPhone: p.emergencyContactPhone ?? '',
+        });
+      })
+      .catch((err) => {
+        if (!cancelled) setError(err instanceof Error ? err.message : 'Could not load profile.');
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const set = (k: keyof ProfileForm) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) =>
+    setForm((f) => ({ ...f, [k]: e.target.value }));
+
+  const toggleSkill = (slug: string) =>
+    setForm((f) => ({
+      ...f,
+      skills: f.skills.includes(slug) ? f.skills.filter((s) => s !== slug) : [...f.skills, slug],
+    }));
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    const years = form.yearsOfExperience.trim();
+    if (years && (!/^\d+$/.test(years) || Number(years) > 60)) {
+      return setError('Years of experience must be a whole number between 0 and 60.');
+    }
+    const payload: EmployeeProfilePayload = {
+      gender: form.gender,
+      dateOfBirth: form.dateOfBirth,
+      alternatePhone: form.alternatePhone,
+      skills: form.skills,
+      bio: form.bio,
+      joinedOn: form.joinedOn,
+      emergencyContactName: form.emergencyContactName,
+      emergencyContactPhone: form.emergencyContactPhone,
+    };
+    if (years) payload.yearsOfExperience = Number(years);
+    setSubmitting(true);
+    try {
+      await onSave(payload);
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save profile.');
+      setSubmitting(false);
+    }
+  }
+
+  const age = computeAge(form.dateOfBirth);
+
+  return (
+    <Modal title={`Profile — ${member.fullName || member.email}`} onClose={onClose} wide>
+      {loading ? (
+        <div className="flex justify-center py-12">
+          <div className="h-8 w-8 animate-spin rounded-full border-2 border-brand border-t-transparent" />
+        </div>
+      ) : (
+        <form onSubmit={submit} className="space-y-3">
+          {error && <ErrorBox msg={error} />}
+
+          <SectionTitle>Personal</SectionTitle>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-sm font-medium text-ink">Gender</label>
+              <select
+                value={form.gender}
+                onChange={set('gender')}
+                className="w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm text-ink outline-none focus:border-brand"
+              >
+                <option value="">Select…</option>
+                <option value="Male">Male</option>
+                <option value="Female">Female</option>
+                <option value="Other">Other</option>
+              </select>
+            </div>
+            <Input label="Alternate phone" value={form.alternatePhone} onChange={set('alternatePhone')} />
+            <Input label="Date of birth" type="date" value={form.dateOfBirth} onChange={set('dateOfBirth')} />
+            <div>
+              <label className="mb-1 block text-sm font-medium text-ink">Age</label>
+              <div className="w-full rounded-lg border border-gray-100 bg-cloud px-3 py-2.5 text-sm text-ink/70">
+                {age ? `Age: ${age}` : ''}
+                {!age && <span>&nbsp;</span>}
+              </div>
+            </div>
+          </div>
+
+          <SectionTitle>Skills</SectionTitle>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {SKILL_OPTIONS.map((o) => (
+              <label key={o.slug} className="flex cursor-pointer items-center gap-2 text-sm text-ink">
+                <input
+                  type="checkbox"
+                  checked={form.skills.includes(o.slug)}
+                  onChange={() => toggleSkill(o.slug)}
+                  className="h-4 w-4 rounded border-gray-300 accent-brand"
+                />
+                {o.label}
+              </label>
+            ))}
+          </div>
+
+          <SectionTitle>Work</SectionTitle>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Input label="Years of experience" inputMode="numeric" value={form.yearsOfExperience} onChange={set('yearsOfExperience')} />
+            <Input label="Joined on" type="date" value={form.joinedOn} onChange={set('joinedOn')} />
+          </div>
+          <div>
+            <label className="mb-1 block text-sm font-medium text-ink">Bio</label>
+            <textarea
+              value={form.bio}
+              onChange={set('bio')}
+              rows={3}
+              className="w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm text-ink outline-none focus:border-brand focus:ring-2 focus:ring-brand/20"
+            />
+          </div>
+
+          <SectionTitle>Emergency contact</SectionTitle>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Input label="Name" value={form.emergencyContactName} onChange={set('emergencyContactName')} />
+            <Input label="Phone" value={form.emergencyContactPhone} onChange={set('emergencyContactPhone')} />
+          </div>
+
+          <ModalActions submitting={submitting} onClose={onClose} label="Save" />
+        </form>
+      )}
+    </Modal>
+  );
+}
+
 /* ---- small shared UI bits ---- */
-function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+function SectionTitle({ children }: { children: React.ReactNode }) {
+  return <h4 className="pt-2 text-xs font-semibold uppercase tracking-wide text-ink/40">{children}</h4>;
+}
+function Modal({
+  title,
+  onClose,
+  children,
+  wide,
+}: {
+  title: string;
+  onClose: () => void;
+  children: React.ReactNode;
+  wide?: boolean;
+}) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div className="absolute inset-0 bg-black/40" onClick={onClose} />
-      <div className="relative w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
+      <div
+        className={`relative max-h-[90vh] w-full overflow-y-auto rounded-2xl bg-white p-6 shadow-xl ${wide ? 'max-w-2xl' : 'max-w-md'}`}
+      >
         <h3 className="mb-4 text-lg font-bold text-ink">{title}</h3>
         {children}
       </div>

@@ -462,6 +462,45 @@ export interface UpdateStaffPayload {
   status?: 'ACTIVE' | 'INACTIVE';
 }
 
+/** Employee profile as returned by the API (sensitive fields are masked/omitted server-side). */
+export interface EmployeeProfile {
+  dateOfBirth?: string | null;
+  alternatePhone?: string | null;
+  gender?: string | null;
+  skills?: string[];
+  yearsOfExperience?: number | null;
+  bio?: string | null;
+  joinedOn?: string | null;
+  emergencyContactName?: string | null;
+  emergencyContactPhone?: string | null;
+  [key: string]: unknown;
+}
+
+/** Fields accepted by PATCH /admin/staff/:id/profile (subset used by the admin UI). */
+export interface EmployeeProfilePayload {
+  dateOfBirth?: string;
+  alternatePhone?: string;
+  gender?: string;
+  skills?: string[];
+  yearsOfExperience?: number;
+  bio?: string;
+  joinedOn?: string;
+  emergencyContactName?: string;
+  emergencyContactPhone?: string;
+}
+
+export async function fetchStaffProfile(token: string, id: string): Promise<EmployeeProfile | null> {
+  const res = await staffFetch<{ employeeProfile?: EmployeeProfile | null }>(`/admin/staff/${id}`, token);
+  return res.employeeProfile ?? null;
+}
+
+export function updateStaffProfile(token: string, id: string, payload: EmployeeProfilePayload) {
+  return staffFetch<EmployeeProfile>(`/admin/staff/${id}/profile`, token, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+}
+
 export function createStaff(token: string, payload: CreateStaffPayload) {
   return staffFetch<StaffMember>('/admin/staff', token, {
     method: 'POST',
