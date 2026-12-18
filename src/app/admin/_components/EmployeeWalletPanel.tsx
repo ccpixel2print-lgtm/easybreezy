@@ -6,6 +6,7 @@ import {
   fetchEmployeeWallet,
   fetchEmployeeWalletLedger,
   recordEmployeePayout,
+  recordEmployeeIncentive,
   setEmployeePayoutRate,
   StaffAuthError,
   type WalletSummary,
@@ -28,6 +29,8 @@ export default function EmployeeWalletPanel({
   const [ledger, setLedger] = useState<WalletEntry[]>([]);
   const [payoutRupees, setPayoutRupees] = useState('');
   const [payoutNote, setPayoutNote] = useState('');
+  const [incentiveRupees, setIncentiveRupees] = useState('');
+  const [incentiveNote, setIncentiveNote] = useState('');
   const [rate, setRate] = useState<string>(
     currentRatePercent == null ? '' : String(currentRatePercent),
   );
@@ -71,6 +74,29 @@ export default function EmployeeWalletPanel({
     } catch (e) {
       if (e instanceof StaffAuthError) return logout();
       setMsg(e instanceof Error ? e.message : 'Payout failed.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleIncentive() {
+    if (!token) return;
+    const amountPaise = Math.round(parseFloat(incentiveRupees) * 100);
+    if (!Number.isFinite(amountPaise) || amountPaise <= 0) {
+      setMsg('Enter a valid incentive amount.');
+      return;
+    }
+    setBusy(true);
+    setMsg(null);
+    try {
+      await recordEmployeeIncentive(token, employeeId, amountPaise, incentiveNote.trim() || undefined);
+      setIncentiveRupees('');
+      setIncentiveNote('');
+      setMsg('Incentive added.');
+      await load();
+    } catch (e) {
+      if (e instanceof StaffAuthError) return logout();
+      setMsg(e instanceof Error ? e.message : 'Could not add incentive.');
     } finally {
       setBusy(false);
     }
@@ -130,6 +156,31 @@ export default function EmployeeWalletPanel({
           disabled={busy}
         >
           Record payout
+        </button>
+      </div>
+
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="text-sm">
+          Incentive ₹
+          <input
+            className="ml-1 w-28 rounded border px-2 py-1"
+            value={incentiveRupees}
+            onChange={(e) => setIncentiveRupees(e.target.value)}
+            placeholder="0.00"
+          />
+        </label>
+        <input
+          className="w-40 rounded border px-2 py-1 text-sm"
+          value={incentiveNote}
+          onChange={(e) => setIncentiveNote(e.target.value)}
+          placeholder="Note (optional)"
+        />
+        <button
+          className="rounded border px-3 py-1 text-sm disabled:opacity-50"
+          onClick={handleIncentive}
+          disabled={busy}
+        >
+          Add incentive
         </button>
       </div>
 

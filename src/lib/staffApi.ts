@@ -832,6 +832,20 @@ export function recordEmployeePayout(
   );
 }
 
+/** Record an incentive (positive ADJUSTMENT credit). amount in paise, positive. */
+export function recordEmployeeIncentive(
+  token: string,
+  employeeId: string,
+  amount: number,
+  note?: string,
+) {
+  return staffFetch<WalletEntry>(
+    `/admin/bookings/employees/${employeeId}/wallet/incentive`,
+    token,
+    { method: 'POST', body: JSON.stringify({ amount, note }) },
+  );
+}
+
 /** Set an employee's per-employee payout rate; pass null to fall back to global. */
 export function setEmployeePayoutRate(
   token: string,
