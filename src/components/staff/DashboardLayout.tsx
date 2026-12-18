@@ -23,6 +23,7 @@ const NAV: NavItem[] = [
   { label: 'Customers', href: '/admin/customers', roles: ['ADMIN', 'SUPERVISOR'] },
   { label: 'Staff', href: '/admin/staff', roles: ['ADMIN', 'SUPERVISOR'] },
   { label: 'Catalog', href: '/admin/catalog', roles: ['ADMIN'] },
+  { label: 'Coupons', href: '/admin/coupons', roles: ['ADMIN'] },
   { label: 'My Jobs', href: '/employee', roles: ['EMPLOYEE'] },
   { label: 'Wallet', href: '/employee/wallet', roles: ['EMPLOYEE'] },
   { label: 'Settings', href: '/admin/settings', roles: ['ADMIN'] },

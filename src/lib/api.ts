@@ -233,6 +233,7 @@ export interface CheckoutPayload {
   pincode: string;
   scheduledDate: string;       // ISO date (yyyy-mm-dd)
   scheduledTimeWindow: string;
+  couponCode?: string;         // optional; discount is subtracted from the pre-tax subtotal
 }
 
 export interface PaymentInfo {
@@ -274,6 +275,35 @@ export async function submitCheckout(token: string, payload: CheckoutPayload): P
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     throw new Error(err.message || 'Checkout failed.');
+  }
+  return res.json();
+}
+
+// ---- Coupons (customer) ----
+
+export interface CouponValidationResult {
+  code: string;
+  discount: number; // paise
+}
+
+/** Validate a coupon against the current pre-tax subtotal (paise). Throws the backend message on failure. */
+export async function validateCoupon(
+  token: string,
+  code: string,
+  subtotal: number,
+): Promise<CouponValidationResult> {
+  const res = await fetch(`${API_URL}/me/coupons/validate`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ code, subtotal }),
+    cache: 'no-store',
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.message || 'Could not apply coupon.');
   }
   return res.json();
 }

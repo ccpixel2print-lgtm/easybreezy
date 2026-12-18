@@ -12,6 +12,7 @@ import {
   submitCheckout,
   mockConfirmPayment,
   fetchPricingConfig,
+  validateCoupon,
   type CheckoutResponse,
   type PricingConfig,
 } from '@/lib/api';
@@ -64,15 +65,85 @@ export default function CheckoutPage() {
   const [payLoading, setPayLoading] = useState(false);
   const [paid, setPaid] = useState(false);
 
-  const { subtotal, platformFee, convenienceFee, gst, total } = useMemo(() => {
+  // Coupon: the backend validates it against the pre-tax subtotal (paise).
+  const [couponInput, setCouponInput] = useState('');
+  const [couponLoading, setCouponLoading] = useState(false);
+  const [couponError, setCouponError] = useState('');
+  const [appliedCoupon, setAppliedCoupon] = useState<{
+    code: string;
+    discountPaise: number;
+    subtotalPaise: number; // the subtotal this discount was validated against
+  } | null>(null);
+
+  const { subtotal, platformFee, convenienceFee, gst, total, discount } = useMemo(() => {
     const sub = items.reduce((s, it) => s + it.price * it.quantity, 0);
+    const rate = pricing ? (pricing.gstEnabled ? pricing.gstRate : 0) : 0.18;
+
+    // Only honour the coupon while the cart still matches what was validated.
+    const subPaise = Math.round(sub * 100);
+    if (appliedCoupon && appliedCoupon.subtotalPaise === subPaise && appliedCoupon.discountPaise > 0) {
+      // Coupon path: mirror the backend exactly, in paise. Fees stay on the
+      // undiscounted subtotal; GST is on (subtotal - discount + fees).
+      const feePaise = (fee: { enabled: boolean; type: 'FLAT' | 'PERCENT'; value: number }) => {
+        if (!fee.enabled || fee.value <= 0) return 0;
+        return fee.type === 'PERCENT' ? Math.round(subPaise * (fee.value / 100)) : fee.value;
+      };
+      const pfP = pricing ? feePaise(pricing.platformFee) : 0;
+      const cfP = pricing ? feePaise(pricing.convenienceFee) : 0;
+      const taxableP = subPaise - appliedCoupon.discountPaise + pfP + cfP;
+      const gP = Math.round(taxableP * rate);
+      return {
+        subtotal: sub,
+        platformFee: pfP / 100,
+        convenienceFee: cfP / 100,
+        gst: gP / 100,
+        total: (taxableP + gP) / 100,
+        discount: appliedCoupon.discountPaise / 100,
+      };
+    }
+
+    // No coupon: unchanged from the original calculation.
     const pf = pricing ? computeFeeRupees(pricing.platformFee, sub) : 0;
     const cf = pricing ? computeFeeRupees(pricing.convenienceFee, sub) : 0;
     const taxableBase = sub + pf + cf;
-    const rate = pricing ? (pricing.gstEnabled ? pricing.gstRate : 0) : 0.18;
     const g = Math.round(taxableBase * rate);
-    return { subtotal: sub, platformFee: pf, convenienceFee: cf, gst: g, total: taxableBase + g };
-  }, [items, pricing]);
+    return { subtotal: sub, platformFee: pf, convenienceFee: cf, gst: g, total: taxableBase + g, discount: 0 };
+  }, [items, pricing, appliedCoupon]);
+
+  // Money display: whole rupees as before; paise precision only when a coupon is applied.
+  const money = (n: number) =>
+    discount > 0 ? `₹${n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : inr(n);
+
+  const handleApplyCoupon = async () => {
+    setCouponError('');
+    const code = couponInput.trim();
+    if (!code) return;
+    if (!user || !token) {
+      setLoginOpen(true);
+      return;
+    }
+    setCouponLoading(true);
+    try {
+      const subtotalPaise = Math.round(subtotal * 100);
+      const res = await validateCoupon(token, code, subtotalPaise);
+      setAppliedCoupon({ code: res.code, discountPaise: res.discount, subtotalPaise });
+    } catch (err) {
+      setAppliedCoupon(null);
+      setCouponError(err instanceof Error ? err.message : 'Could not apply coupon.');
+    } finally {
+      setCouponLoading(false);
+    }
+  };
+
+  const removeCoupon = () => {
+    setAppliedCoupon(null);
+    setCouponInput('');
+    setCouponError('');
+  };
+
+  // Only send the coupon if it still applies to the current cart.
+  const couponToSend =
+    appliedCoupon && appliedCoupon.subtotalPaise === Math.round(subtotal * 100) ? appliedCoupon.code : undefined;
 
   useEffect(() => {
     fetchPricingConfig().then(setPricing).catch(() => setPricing(null));
@@ -126,6 +197,7 @@ export default function CheckoutPage() {
         pincode: form.pincode,
         scheduledDate: form.scheduledDate,
         scheduledTimeWindow: form.scheduledTimeWindow,
+        ...(couponToSend ? { couponCode: couponToSend } : {}),
       });
 
       clear();
@@ -396,18 +468,24 @@ export default function CheckoutPage() {
                   <dl className="mt-4 space-y-2 border-t border-dashed border-gray-200 pt-4 text-sm">
                     <div className="flex justify-between">
                       <dt className="text-ink/70">Service charge</dt>
-                      <dd className="font-semibold">{inr(subtotal)}</dd>
+                      <dd className="font-semibold">{money(subtotal)}</dd>
                     </div>
+                    {discount > 0 && appliedCoupon && (
+                      <div className="flex justify-between text-green-700">
+                        <dt>Coupon ({appliedCoupon.code})</dt>
+                        <dd className="font-semibold">− {money(discount)}</dd>
+                      </div>
+                    )}
                     {platformFee > 0 && (
                       <div className="flex justify-between">
                         <dt className="text-ink/70">Platform fee</dt>
-                        <dd className="font-semibold">{inr(platformFee)}</dd>
+                        <dd className="font-semibold">{money(platformFee)}</dd>
                       </div>
                     )}
                     {convenienceFee > 0 && (
                       <div className="flex justify-between">
                         <dt className="text-ink/70">Convenience fee</dt>
-                        <dd className="font-semibold">{inr(convenienceFee)}</dd>
+                        <dd className="font-semibold">{money(convenienceFee)}</dd>
                       </div>
                     )}
                     {gst > 0 && (
@@ -415,14 +493,55 @@ export default function CheckoutPage() {
                         <dt className="text-ink/70">
                           GST{pricing?.gstEnabled ? ` (${Math.round(pricing.gstRate * 100)}%)` : ''}
                         </dt>
-                        <dd className="font-semibold">{inr(gst)}</dd>
+                        <dd className="font-semibold">{money(gst)}</dd>
                       </div>
                     )}
                     <div className="flex justify-between border-t border-dashed border-gray-200 pt-2">
                       <dt className="text-base font-bold">Total</dt>
-                      <dd className="text-xl font-extrabold text-brand">{inr(total)}</dd>
+                      <dd className="text-xl font-extrabold text-brand">{money(total)}</dd>
                     </div>
                   </dl>
+
+                  {/* Coupon */}
+                  <div className="mt-4 border-t border-dashed border-gray-200 pt-4">
+                    {appliedCoupon && discount > 0 ? (
+                      <div className="flex items-center justify-between rounded-lg bg-green-50 px-3 py-2 text-sm text-green-700 ring-1 ring-green-200">
+                        <span>
+                          <strong>{appliedCoupon.code}</strong> applied
+                        </span>
+                        <button type="button" onClick={removeCoupon} className="text-xs font-semibold underline">
+                          Remove
+                        </button>
+                      </div>
+                    ) : (
+                      <div>
+                        <label className="mb-1 block text-xs font-medium text-ink/70">Have a coupon?</label>
+                        <div className="flex gap-2">
+                          <input
+                            value={couponInput}
+                            onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                handleApplyCoupon();
+                              }
+                            }}
+                            placeholder="Enter code"
+                            className="min-w-0 flex-1 rounded-lg border border-gray-200 px-3 py-2 text-sm text-ink outline-none focus:border-brand focus:ring-2 focus:ring-brand/20"
+                          />
+                          <button
+                            type="button"
+                            onClick={handleApplyCoupon}
+                            disabled={couponLoading || !couponInput.trim()}
+                            className="rounded-lg border border-brand px-4 py-2 text-sm font-semibold text-brand hover:bg-brand-tint disabled:opacity-60"
+                          >
+                            {couponLoading ? 'Applying…' : 'Apply'}
+                          </button>
+                        </div>
+                        {couponError && <p className="mt-1.5 text-xs text-red-600">{couponError}</p>}
+                      </div>
+                    )}
+                  </div>
                   <button
                     type="submit"
                     disabled={loading}

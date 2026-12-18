@@ -917,3 +917,59 @@ export function markAllNotificationsRead(token: string) {
     method: 'PATCH',
   });
 }
+// ---- Coupons (admin) ----
+
+export type CouponDiscountType = 'FLAT' | 'PERCENT';
+
+export interface Coupon {
+  id: string;
+  code: string;
+  discountType: CouponDiscountType;
+  discountValue: number; // paise if FLAT; whole-number percent if PERCENT
+  minOrderValue: number; // paise; 0 = no minimum
+  maxTotalUses: number | null;
+  maxUsesPerCustomer: number | null;
+  totalUses: number;
+  active: boolean;
+  startsAt: string | null;
+  endsAt: string | null;
+  createdAt: string;
+}
+
+export interface CouponPayload {
+  code: string;
+  discountType: CouponDiscountType;
+  discountValue: number;
+  minOrderValue?: number;
+  maxTotalUses?: number | null;
+  maxUsesPerCustomer?: number | null;
+  active?: boolean;
+  startsAt?: string | null;
+  endsAt?: string | null;
+}
+
+export type CouponUpdatePayload = Partial<Omit<CouponPayload, 'code'>>;
+
+export function fetchCoupons(token: string) {
+  return staffFetch<Coupon[]>('/admin/coupons', token);
+}
+
+export function createCoupon(token: string, payload: CouponPayload) {
+  return staffFetch<Coupon>('/admin/coupons', token, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateCoupon(token: string, id: string, payload: CouponUpdatePayload) {
+  return staffFetch<Coupon>(`/admin/coupons/${id}`, token, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function generateCouponCode(token: string) {
+  return staffFetch<{ code: string }>('/admin/coupons/generate-code', token, {
+    method: 'POST',
+  });
+}
