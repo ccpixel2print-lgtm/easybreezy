@@ -35,7 +35,12 @@ export default function AdminStaffPage() {
   // A supervisor can only create employees; an admin can create both.
   const canCreateSupervisor = me?.role === 'ADMIN';
 
-  const isActive = (s: StaffMember) => s.active ?? s.status !== 'INACTIVE';
+  //const isActive = (s: StaffMember) => s.active ?? s.status !== 'INACTIVE';
+  const isActive = (s: StaffMember) => {
+    if (typeof s.active === 'boolean') return s.active;
+    const status = (s.status ?? '').toLowerCase();
+    return status !== 'inactive' && status !== 'suspended';
+  };
 
   const load = useCallback(async () => {
     if (!token) return;
