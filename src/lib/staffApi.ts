@@ -406,6 +406,7 @@ export interface StaffMember {
   status?: string;
   active?: boolean;
   payoutRatePercent?: number | null;
+  employeeProfile?: { skills?: string[] } | null;
   [key: string]: unknown;
 }
 

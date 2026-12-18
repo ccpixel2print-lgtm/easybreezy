@@ -32,6 +32,36 @@ export default function NotificationBell() {
   const [unread, setUnread] = useState(0);
   const [loading, setLoading] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
+  // Last unread count seen by the poller; null until the first successful load
+  // (so we never beep on initial page load).
+  const prevUnreadRef = useRef<number | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+
+  // Short sine beep via Web Audio. Browsers may block audio until the user has
+  // interacted with the page; failures are swallowed so the bell never breaks.
+  const playBeep = useCallback(() => {
+    try {
+      const Ctor =
+        window.AudioContext ??
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!Ctor) return;
+      if (!audioCtxRef.current) audioCtxRef.current = new Ctor();
+      const ctx = audioCtxRef.current;
+      if (ctx.state === 'suspended') void ctx.resume().catch(() => undefined);
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = 880;
+      gain.gain.setValueAtTime(0.2, ctx.currentTime);
+      gain.gain.linearRampToValueAtTime(0.0001, ctx.currentTime + 0.15);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.15);
+    } catch {
+      // audio blocked/unsupported — ignore
+    }
+  }, []);
 
   // Poll the unread count every 60s (in-app is the reliable channel).
   const loadCount = useCallback(async () => {
@@ -39,11 +69,15 @@ export default function NotificationBell() {
     try {
       const { count } = await fetchUnreadCount(token);
       setUnread(count);
+      if (prevUnreadRef.current !== null && count > prevUnreadRef.current) {
+        playBeep();
+      }
+      prevUnreadRef.current = count;
     } catch (err) {
       if (err instanceof StaffAuthError) logout();
       // otherwise silent — the badge is non-critical
     }
-  }, [token, logout]);
+  }, [token, logout, playBeep]);
 
   useEffect(() => {
     loadCount();

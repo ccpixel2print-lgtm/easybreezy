@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useStaffAuth } from '@/context/StaffAuthContext';
 import { fetchEmployeeJobs, StaffAuthError, type EmployeeJob } from '@/lib/staffApi';
 import StatusBadge from '@/components/staff/StatusBadge';
+import { JobTimer, JobDurationSummary } from '@/components/staff/JobTimeInfo';
 
 const FILTERS = [
   'ALL',
@@ -132,6 +133,8 @@ export default function EmployeeJobsPage() {
                   </p>
                 )}
                 {formatJobAddress(job) && <p className="text-ink/80">{formatJobAddress(job)}</p>}
+                <JobTimer job={job} compact />
+                <JobDurationSummary job={job} compact />
               </div>
             </Link>
           ))}

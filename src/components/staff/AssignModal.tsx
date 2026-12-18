@@ -3,6 +3,17 @@
 import { useState } from 'react';
 import type { StaffMember, AdminBooking } from '@/lib/staffApi';
 
+const SKILL_LABELS: Record<string, string> = {
+  plumber: 'Plumber',
+  electrician: 'Electrician',
+  maid: 'Maid',
+  'deep-cleaning': 'Deep Cleaning',
+  'ac-service': 'AC Service',
+  'bathroom-cleaning': 'Bathroom Cleaning',
+  'sofa-cleaning': 'Sofa Cleaning',
+  'kitchen-cleaning': 'Kitchen Cleaning',
+};
+
 export default function AssignModal({
   booking,
   employees,
@@ -60,11 +71,15 @@ export default function AssignModal({
           className="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm text-ink outline-none focus:border-brand"
         >
           <option value="">Select an employee…</option>
-          {employees.map((e) => (
-            <option key={e.id} value={e.id}>
-              {e.fullName || e.email}
-            </option>
-          ))}
+          {employees.map((e) => {
+            const skills = (e.employeeProfile?.skills ?? []).map((s) => SKILL_LABELS[s] ?? s);
+            return (
+              <option key={e.id} value={e.id}>
+                {e.fullName || e.email}
+                {skills.length > 0 ? ` — ${skills.join(', ')}` : ''}
+              </option>
+            );
+          })}
         </select>
 
         {employees.length === 0 && (

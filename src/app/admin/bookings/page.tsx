@@ -17,6 +17,7 @@ import {
 } from '@/lib/staffApi';
 import StatusBadge from '@/components/staff/StatusBadge';
 import AssignModal from '@/components/staff/AssignModal';
+import OpenInMapsLink from '@/components/staff/OpenInMapsLink';
 import RaiseQuoteModal from '@/components/staff/RaiseQuoteModal';
 
 /** Format an ISO/date string to DD-MM-YY. */
@@ -223,6 +224,7 @@ export default function AdminBookingsPage() {
                   {formatAddress(b) && (
                     <p className="text-ink/80">{formatAddress(b)}</p>
                   )}
+                  {formatAddress(b) && <OpenInMapsLink address={formatAddress(b)} />}
                   {(() => {
                     const name =
                       b.customer?.fullName ?? b.order?.contactName ?? b.customerName;

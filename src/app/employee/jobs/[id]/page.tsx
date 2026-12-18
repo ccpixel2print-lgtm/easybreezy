@@ -19,6 +19,9 @@ import {
 } from '@/lib/staffApi';
 import RaiseQuoteModal from '@/components/staff/RaiseQuoteModal';
 import StatusBadge from '@/components/staff/StatusBadge';
+import { JobTimer, JobDurationSummary } from '@/components/staff/JobTimeInfo';
+import OpenInMapsLink from '@/components/staff/OpenInMapsLink';
+import { joinAddress } from '@/lib/jobUtils';
 
 function inr(paise?: number | null): string {
   return `₹${((paise ?? 0) / 100).toLocaleString('en-IN', {
@@ -123,9 +126,9 @@ export default function EmployeeJobDetailPage() {
   const hasBefore = photos.some((p) => p.kind === 'BEFORE');
   const hasAfter = photos.some((p) => p.kind === 'AFTER');
   const address = job.address ||
-    [job.addressLine1, job.addressLine2, job.area, job.city, job.pincode]
-      .filter(Boolean)
-      .join(', ');
+    joinAddress([job.addressLine1, job.addressLine2, job.area, job.city, job.pincode]);
+  // Maps link is built from the address fields (not the free-form `address` string).
+  const mapsAddress = joinAddress([job.addressLine1, job.addressLine2, job.area, job.city, job.pincode]) || (job.address ?? '');
   const quotes = job.quotes ?? [];
   const openQuote = quotes.find((q) => q.status === 'AWAITING_PAYMENT');
 
@@ -157,7 +160,19 @@ export default function EmployeeJobDetailPage() {
           <Detail label="Customer" value={job.customerName} />
           <Detail label="Phone" value={job.customerPhone} />
           <Detail label="Address" value={address} full />
+          {mapsAddress && (
+            <div className="sm:col-span-2">
+              <OpenInMapsLink address={mapsAddress} />
+            </div>
+          )}
         </dl>
+
+        {(job.status === 'IN_PROGRESS' || (job.startedAt && job.workDoneAt)) && (
+          <div className="mt-4 space-y-1.5">
+            <JobTimer job={job} />
+            <JobDurationSummary job={job} />
+          </div>
+        )}
 
         {error && (
           <div className="mt-4 rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700">
